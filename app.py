@@ -1,34 +1,20 @@
 import streamlit as st
-from datasets import load_dataset
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.svm import LinearSVC
+from ai_model import create_and_train_model
 
-# ========== إعدادات الصفحة ==========
+# Page config
 st.set_page_config(
     page_title="Arabic Command AI",
     page_icon="🤖",
     layout="wide"
 )
 
-# ========== تدريب النموذج ==========
+# Load model
 @st.cache_data
-def train_model():
-    dataset = load_dataset("HeshamHaroon/Arabic_Function_Calling", split="train")
+def load_model():
+    """Load and train model (cached by Streamlit)"""
+    return create_and_train_model()
 
-    texts = [x["query_ar"] for x in dataset]
-    labels = [x["function_name"] for x in dataset]
-
-    vectorizer = TfidfVectorizer()
-    X = vectorizer.fit_transform(texts)
-
-    model = LinearSVC()
-    model.fit(X, labels)
-    
-    # إرجاع معلومات إضافية للعرض
-    unique_labels = list(set(labels))
-    return vectorizer, model, len(texts), len(unique_labels)
-
-# ========== العنوان الرئيسي ==========
+# Title
 st.title("🤖 نظام تصنيف الأوامر العربية باستخدام تعلم الآلة")
 st.markdown("---")
 
@@ -140,42 +126,60 @@ with st.expander("📈 لماذا اخترنا هذه التقنيات؟"):
 
 st.markdown("---")
 
-# ========== تحميل النموذج ==========
+# Load model
 with st.spinner("⏳ جاري تحميل وتدريب النموذج..."):
-    vectorizer, model, num_samples, num_classes = train_model()
+    classifier = load_model()
+    model_info = classifier.get_model_info()
 
-# ========== إحصائيات النموذج ==========
-col1, col2, col3 = st.columns(3)
+# Model stats
+col1, col2, col3, col4 = st.columns(4)
 with col1:
-    st.metric("📊 عدد بيانات التدريب", f"{num_samples:,}")
+    st.metric("📊 عدد بيانات التدريب", f"{model_info['num_samples']:,}")
 with col2:
-    st.metric("🏷️ عدد التصنيفات", num_classes)
+    st.metric("🏷️ عدد التصنيفات", model_info['num_classes'])
 with col3:
-    st.metric("🔧 الخوارزمية", "LinearSVC")
+    st.metric("🔧 الخوارزمية", model_info['algorithm'])
+with col4:
+    removed = model_info.get('num_samples_removed', 0)
+    st.metric("🧹 بيانات تم تنظيفها", f"{removed:,}", 
+              delta=f"-{(removed/model_info['num_samples_original']*100):.1f}%" if model_info['num_samples_original'] > 0 else "0%")
 
 st.markdown("---")
 
-# ========== واجهة التجربة ==========
+# Available functions
+st.subheader("🏷️ التصنيفات المتاحة")
+st.markdown("يمكن للنظام التعرف على الأوامر التالية:")
+
+class_names = classifier.get_class_names()
+
+# Display in a nice grid
+num_cols = 4
+cols = st.columns(num_cols)
+for i, func_name in enumerate(class_names):
+    with cols[i % num_cols]:
+        st.markdown(f"✓ `{func_name}`")
+
+st.markdown("---")
+
+# User input
 st.subheader("🎮 جرّب النظام")
 
 user_input = st.text_input("✍️ اكتب أمراً بالعربي:", placeholder="مثال: كيف الطقس في جدة؟")
 
 if user_input:
-    X_test = vectorizer.transform([user_input])
-    prediction = model.predict(X_test)[0]
-    
+    prediction = classifier.predict(user_input)
     st.success(f"### 🔹 الدالة المتوقعة: `{prediction}`")
     
-    # شرح النتيجة
+    # Result explanation
     with st.expander("💡 كيف توصل النظام لهذه النتيجة؟"):
         st.markdown(f"""
         1. **النص المدخل:** "{user_input}"
         2. **التحويل:** تم تحويل النص إلى متجه رقمي باستخدام TF-IDF
-        3. **التصنيف:** النموذج قارن المتجه مع ما تعلمه من {num_samples:,} مثال
+        3. **التصنيف:** النموذج قارن المتجه مع ما تعلمه من {model_info['num_samples']:,} مثال
         4. **النتيجة:** أقرب تصنيف هو `{prediction}`
         """)
 
-# ========== أمثلة للتجربة ==========
+# Examples
 st.markdown("---")
 st.subheader("📝 أمثلة للتجربة")
 
@@ -195,7 +199,7 @@ for i, (func, example) in enumerate(examples.items()):
         st.code(example, language=None)
         st.caption(f"← `{func}`")
 
-# ========== الخاتمة ==========
+# Footer
 st.markdown("---")
 st.markdown("""
 <div style="text-align: center; color: gray;">
